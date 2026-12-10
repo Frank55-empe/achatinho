@@ -1,525 +1,364 @@
-<!DOCTYPE html>
-<html lang="pt-BR">
-<head>
-  <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>Achatinho da Bio | Meus achados no Mercado Livre, Amazon e Shopee</title>
-  <meta name="description" content="Curadoria de produtos do Mercado Livre, Amazon e Shopee com bom preço." />
-  <meta name="theme-color" content="#0b1020" />
-  <style>
-  :root {
-    --bg: #0b1020; --card: #171f3a; --card-2: #1e2848;
-    --line: rgba(255,255,255,.10); --text: #eef2ff; --muted: #a4b0d0;
-    --ml: #ffe600; --ml-dark: #2d3277; --amz: #ff9900; --amz-dark: #131921;
-    --shp: #ee4d2d; --accent: #6c8cff;
+/* ============================================================
+   ACHATINHO DA BIO — Código.gs (atualizado 10/12/2026)
+   Faz 2 trabalhos no mesmo projeto:
+   1) API do site (doGet): entrega produtos + config em JSONP
+      para o index.html.  *** FALTAVA na versão anterior ***
+   2) Preenchimento automático ao colar o link na coluna M
+      (Shopee, SHEIN, Mercado Livre e Amazon).
+
+   Depois de colar: Implantar > Gerenciar implantações >
+   editar > Nova versão > Implantar (mantém a mesma URL /exec).
+   E rode instalarGatilho() uma vez.
+   ============================================================ */
+
+/* ================= CONFIG ================= */
+const CFG = {
+  aba: 'achatinho da bio',
+  abaConfig: 'Config',
+  col: { id: 1, ativo: 2, plataforma: 3, nome: 4, categoria: 5, emoji: 6,
+         imagem: 7, preco: 8, precoAntigo: 9, desconto: 10, nota: 11,
+         avaliacoes: 12, link: 13 }
+};
+const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 ' +
+           '(KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36';
+const SCRAPER_KEY = ''; // opcional: chave da ScraperAPI p/ Shopee e SHEIN
+const NOMES_LIXO = /challenge|captcha|robot check|verifica[cç][aã]o|access denied|are you a robot|just a moment/i;
+
+/* ================= API DO SITE (JSONP) ================= */
+function doGet(e) {
+  const dados = { ok: true, config: lerConfig_(), produtos: lerProdutos_() };
+  const cb = e && e.parameter && e.parameter.callback;
+  if (cb && /^[A-Za-z_$][\w$]*$/.test(cb)) {
+    return ContentService.createTextOutput(cb + '(' + JSON.stringify(dados) + ');')
+      .setMimeType(ContentService.MimeType.JAVASCRIPT);
   }
-  * { box-sizing: border-box; margin: 0; padding: 0; }
-  html { scroll-behavior: smooth; }
-  body {
-    background: radial-gradient(1100px 520px at 12% -8%, rgba(108,140,255,.22), transparent 60%),
-                radial-gradient(900px 480px at 100% 0%, rgba(238,77,45,.14), transparent 55%), var(--bg);
-    color: var(--text);
-    font-family: "Segoe UI", system-ui, -apple-system, "Helvetica Neue", Arial, sans-serif;
-    line-height: 1.6; min-height: 100vh; -webkit-font-smoothing: antialiased;
+  return ContentService.createTextOutput(JSON.stringify(dados))
+    .setMimeType(ContentService.MimeType.JSON);
+}
+
+function lerProdutos_() {
+  const sh = SpreadsheetApp.getActive().getSheetByName(CFG.aba);
+  if (!sh || sh.getLastRow() < 2) return [];
+  const v = sh.getRange(2, 1, sh.getLastRow() - 1, CFG.col.link).getValues();
+  const c = CFG.col;
+  const out = [];
+  v.forEach(function (r) {
+    const ativo = String(r[c.ativo - 1]).trim().toLowerCase();
+    const nome = String(r[c.nome - 1] || '').trim();
+    const link = String(r[c.link - 1] || '').trim();
+    if (!nome || !/^https?:\/\//i.test(link)) return;
+    if (ativo && !/^(sim|s|true|1|ativo)$/.test(ativo)) return;
+    out.push({
+      plataforma: String(r[c.plataforma - 1] || '').trim() || detectar(link),
+      nome: nome,
+      categoria: String(r[c.categoria - 1] || '').trim(),
+      emoji: String(r[c.emoji - 1] || '').trim(),
+      imagem: String(r[c.imagem - 1] || '').trim(),
+      preco: formatarPreco_(r[c.preco - 1]),
+      preco_antigo: formatarPreco_(r[c.precoAntigo - 1]),
+      desconto: formatarDesconto_(r[c.desconto - 1]),
+      nota: numero(r[c.nota - 1]) || '',
+      avaliacoes: r[c.avaliacoes - 1] === '' ? '' : r[c.avaliacoes - 1],
+      link: link
+    });
+  });
+  return out.reverse(); // mais recentes primeiro
+}
+
+function lerConfig_() {
+  const cfg = { marca: 'Achatinho da Bio' };
+  const sh = SpreadsheetApp.getActive().getSheetByName(CFG.abaConfig);
+  if (!sh || sh.getLastRow() < 1) return cfg;
+  sh.getDataRange().getValues().forEach(function (r) {
+    const k = String(r[0] || '').trim().toLowerCase();
+    const val = String(r[1] || '').trim();
+    if (k && val) cfg[k] = val;
+  });
+  return cfg;
+}
+
+function formatarPreco_(v) {
+  const n = numero(v);
+  if (n === '' || !n) return String(v || '').trim();
+  return 'R$ ' + n.toFixed(2).replace('.', ',').replace(/\B(?=(\d{3})+(?!\d))/g, '.');
+}
+function formatarDesconto_(v) {
+  if (v === '' || v === null || v === undefined) return '';
+  const s = String(v).trim();
+  return /%$/.test(s) ? s : (numero(s) ? Math.round(numero(s)) + '%' : s);
+}
+
+/* ================= MENU / GATILHO ================= */
+function onOpen() {
+  SpreadsheetApp.getUi().createMenu('Preencher')
+    .addItem('Preencher linha selecionada', 'preencherSelecionada')
+    .addItem('Completar só linhas incompletas', 'completarIncompletosAgora')
+    .addItem('Reprocessar todas as linhas', 'reprocessarTudo')
+    .addSeparator()
+    .addItem('Instalar gatilho automático', 'instalarGatilho')
+    .addToUi();
+}
+
+/* "aoEditar" NÃO dispara sozinho: precisa deste gatilho instalável. */
+function instalarGatilho() {
+  const ss = SpreadsheetApp.getActive();
+  ScriptApp.getProjectTriggers().forEach(function (t) {
+    if (t.getHandlerFunction() === 'aoEditar') ScriptApp.deleteTrigger(t);
+  });
+  ScriptApp.newTrigger('aoEditar').forSpreadsheet(ss).onEdit().create();
+  ss.toast('Gatilho instalado: colar link na coluna M preenche a linha.');
+}
+function instalarCorrecao() { instalarGatilho(); } // compatibilidade
+
+function preencherSelecionada() {
+  const sh = SpreadsheetApp.getActiveSheet();
+  const r = sh.getActiveRange().getRow();
+  const url = String(sh.getRange(r, CFG.col.link).getValue() || '').trim();
+  if (!/^https?:\/\//i.test(url)) throw new Error('Coluna link (M) vazia na linha ' + r);
+  preencherLinha(sh, r, url, true);
+  SpreadsheetApp.getActive().toast('Linha ' + r + ' preenchida.');
+}
+
+function completarIncompletosAgora() {
+  const sh = SpreadsheetApp.getActive().getSheetByName(CFG.aba);
+  let feitas = 0;
+  for (let r = 2; r <= sh.getLastRow(); r++) {
+    const url = String(sh.getRange(r, CFG.col.link).getValue() || '').trim();
+    if (!/^https?:\/\//i.test(url)) continue;
+    const nome = sh.getRange(r, CFG.col.nome).getValue();
+    const preco = sh.getRange(r, CFG.col.preco).getValue();
+    const img = sh.getRange(r, CFG.col.imagem).getValue();
+    if (nome && preco && img) continue;
+    preencherLinha(sh, r, url, false);
+    feitas++; Utilities.sleep(500);
   }
-  img { max-width: 100%; display: block; }
-  a { color: inherit; text-decoration: none; }
-  .wrap { width: min(1120px, 100% - 2rem); margin-inline: auto; }
-  section { padding: 3rem 0; }
-  .section-title { font-size: clamp(1.5rem, 3.4vw, 2.1rem); font-weight: 800; letter-spacing: -.02em; }
-  .section-sub { color: var(--muted); margin-top: .5rem; max-width: 62ch; }
+  SpreadsheetApp.getActive().toast(feitas + ' linha(s) incompleta(s) processada(s).');
+}
 
-  .nav { position: sticky; top: 0; z-index: 40; backdrop-filter: blur(14px); background: rgba(11,16,32,.78); border-bottom: 1px solid var(--line); }
-  .nav-inner { display: flex; align-items: center; gap: 1rem; padding: .7rem 0; }
-  .brand { display: flex; align-items: center; gap: .6rem; font-weight: 800; letter-spacing: -.02em; }
-  .brand-badge { width: 38px; height: 38px; border-radius: 12px; display: grid; place-items: center; background: linear-gradient(135deg, var(--ml), var(--shp)); color: #10142a; font-size: 1.15rem; font-weight: 900; }
-  .nav-links { display: flex; gap: .35rem; margin-left: auto; }
-  .nav-links a { padding: .5rem .8rem; border-radius: 999px; font-size: .9rem; color: var(--muted); transition: background .18s, color .18s; }
-  .nav-links a:hover { background: rgba(255,255,255,.08); color: var(--text); }
-  .nav-cta { padding: .55rem 1rem; border-radius: 999px; font-size: .9rem; font-weight: 700; background: linear-gradient(135deg, var(--accent), #9a6cff); color: #fff; }
-  @media (max-width: 640px) { .nav-links { display: none; } .nav-cta { margin-left: auto; } }
+function reprocessarTudo() {
+  const sh = SpreadsheetApp.getActive().getSheetByName(CFG.aba);
+  for (let r = 2; r <= sh.getLastRow(); r++) {
+    const url = String(sh.getRange(r, CFG.col.link).getValue() || '').trim();
+    if (!/^https?:\/\//i.test(url)) continue;
+    preencherLinha(sh, r, url, true);
+    Utilities.sleep(500);
+  }
+}
 
-  .hero { padding: 2.6rem 0 .5rem; }
-  .pill { display: inline-flex; font-size: .78rem; font-weight: 700; padding: .35rem .8rem; border-radius: 999px; border: 1px solid var(--line); background: rgba(255,255,255,.05); color: var(--muted); text-transform: uppercase; letter-spacing: .08em; }
-  .hero h1 { font-size: clamp(2rem, 5.2vw, 3.2rem); line-height: 1.08; font-weight: 900; letter-spacing: -.03em; margin: 1rem 0 .8rem; max-width: 20ch; }
-  .hero p.lead { color: var(--muted); font-size: 1.05rem; max-width: 54ch; }
+/* Gatilho: colar 1 link OU vários de uma vez na coluna M */
+function aoEditar(e) {
+  if (!e || !e.range) return;
+  const sh = e.range.getSheet();
+  if (sh.getName() !== CFG.aba) return;
+  const colIni = e.range.getColumn();
+  const colFim = colIni + e.range.getNumColumns() - 1;
+  if (CFG.col.link < colIni || CFG.col.link > colFim) return;
+  const lock = LockService.getScriptLock();
+  if (!lock.tryLock(30000)) return;
+  try {
+    for (let r = Math.max(2, e.range.getRow());
+         r < e.range.getRow() + e.range.getNumRows(); r++) {
+      const url = String(sh.getRange(r, CFG.col.link).getValue() || '').trim();
+      if (/^https?:\/\//i.test(url)) preencherLinha(sh, r, url, false);
+    }
+  } finally { lock.releaseLock(); }
+}
 
-  .btn { display: inline-flex; align-items: center; gap: .5rem; padding: .8rem 1.25rem; border-radius: 14px; font-weight: 700; font-size: .95rem; border: 1px solid var(--line); cursor: pointer; background: rgba(255,255,255,.06); color: var(--text); transition: transform .15s, background .18s; font-family: inherit; }
-  .btn:hover { transform: translateY(-1px); background: rgba(255,255,255,.11); }
-  .btn-primary { background: linear-gradient(135deg, var(--accent), #9a6cff); border-color: transparent; color: #fff; }
-  .hero-actions { display: flex; gap: .7rem; flex-wrap: wrap; margin-top: 1.5rem; }
-
-  .toolbar { display: flex; gap: .6rem; flex-wrap: wrap; align-items: center; }
-  .tabs { display: flex; gap: .4rem; flex-wrap: wrap; }
-  .tab { padding: .6rem 1.05rem; border-radius: 999px; font-weight: 700; font-size: .9rem; cursor: pointer; border: 1px solid var(--line); background: rgba(255,255,255,.05); color: var(--muted); transition: all .18s; font-family: inherit; }
-  .tab:hover { color: var(--text); border-color: rgba(255,255,255,.25); }
-  .tab[aria-selected="true"] { background: #fff; color: #10142a; border-color: #fff; }
-  .search { margin-left: auto; position: relative; }
-  .search input { width: min(300px, 70vw); padding: .68rem 1rem .68rem 2.3rem; border-radius: 999px; border: 1px solid var(--line); background: rgba(255,255,255,.06); color: var(--text); font-family: inherit; font-size: .92rem; outline: none; }
-  .search input:focus { border-color: var(--accent); box-shadow: 0 0 0 3px rgba(108,140,255,.22); }
-  .search svg { position: absolute; left: .8rem; top: 50%; transform: translateY(-50%); color: var(--muted); }
-
-  .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(250px, 1fr)); gap: 1.1rem; margin-top: 1.6rem; }
-  .product { background: linear-gradient(180deg, var(--card), var(--card-2)); border: 1px solid var(--line); border-radius: 18px; overflow: hidden; display: flex; flex-direction: column; transition: transform .2s, border-color .2s, box-shadow .2s; }
-  .product:hover { transform: translateY(-3px); border-color: rgba(255,255,255,.24); box-shadow: 0 18px 40px rgba(0,0,0,.32); }
-  .thumb { position: relative; aspect-ratio: 4 / 3; display: grid; place-items: center; font-size: 3rem; overflow: hidden; }
-  .thumb img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
-  .thumb.t-ml { background: linear-gradient(140deg, #2d3277, #55598f); }
-  .thumb.t-amz { background: linear-gradient(140deg, #232f3e, #4a5866); }
-  .thumb.t-shp { background: linear-gradient(140deg, #8f2f1b, #c9583a); }
-  .plat-tag { position: absolute; z-index: 2; top: .6rem; left: .6rem; font-size: .68rem; font-weight: 800; letter-spacing: .05em; padding: .28rem .6rem; border-radius: 999px; text-transform: uppercase; }
-  .plat-tag.ml { background: var(--ml); color: var(--ml-dark); }
-  .plat-tag.amz { background: var(--amz); color: var(--amz-dark); }
-  .plat-tag.shp { background: var(--shp); color: #fff; }
-  .off-tag { position: absolute; z-index: 2; top: .6rem; right: .6rem; font-size: .7rem; font-weight: 800; padding: .28rem .55rem; border-radius: 8px; background: rgba(0,0,0,.6); color: #7dffa8; border: 1px solid rgba(125,255,168,.35); }
-  .product-body { padding: .95rem 1rem 1.1rem; display: flex; flex-direction: column; gap: .5rem; flex: 1; }
-  .cat { font-size: .72rem; font-weight: 800; letter-spacing: .09em; text-transform: uppercase; color: var(--muted); }
-  .product h3 { font-size: 1rem; font-weight: 800; line-height: 1.3; letter-spacing: -.01em; }
-  .review { display: flex; align-items: center; gap: .4rem; font-size: .8rem; color: var(--muted); }
-  .stars { color: #ffd166; letter-spacing: .05em; }
-  .price-row { display: flex; align-items: baseline; gap: .5rem; margin-top: auto; }
-  .price { font-size: 1.25rem; font-weight: 900; }
-  .price-old { font-size: .85rem; color: var(--muted); text-decoration: line-through; }
-  .buy { margin-top: .6rem; display: block; text-align: center; padding: .7rem; border-radius: 12px; font-weight: 800; font-size: .9rem; transition: filter .18s; }
-  .buy.ml { background: var(--ml); color: var(--ml-dark); }
-  .buy.amz { background: var(--amz); color: var(--amz-dark); }
-  .buy.shp { background: var(--shp); color: #fff; }
-  .product:hover .buy { filter: brightness(1.1); }
-  .empty { text-align: center; padding: 3rem 1rem; color: var(--muted); }
-
-  .skeleton { height: 340px; border-radius: 18px; border: 1px solid var(--line); background: linear-gradient(100deg, var(--card) 30%, var(--card-2) 50%, var(--card) 70%); background-size: 200% 100%; animation: shine 1.3s infinite linear; }
-  @keyframes shine { to { background-position: -200% 0; } }
-
-  .steps { display: grid; grid-template-columns: repeat(3, 1fr); gap: 1rem; margin-top: 1.6rem; }
-  .step { background: var(--card); border: 1px solid var(--line); border-radius: 16px; padding: 1.3rem; }
-  .step .num { width: 34px; height: 34px; border-radius: 10px; display: grid; place-items: center; font-weight: 900; background: linear-gradient(135deg, var(--accent), #9a6cff); color: #fff; margin-bottom: .8rem; }
-  .step h3 { font-size: 1rem; margin-bottom: .35rem; }
-  .step p { color: var(--muted); font-size: .9rem; }
-  @media (max-width: 760px) { .steps { grid-template-columns: 1fr; } }
-
-  .cta-band { border-radius: 24px; padding: 2.4rem; text-align: center; background: linear-gradient(135deg, rgba(108,140,255,.20), rgba(154,108,255,.16), rgba(238,77,45,.16)); border: 1px solid var(--line); }
-  .cta-band h2 { font-size: clamp(1.5rem, 3.6vw, 2.2rem); font-weight: 900; letter-spacing: -.02em; }
-  .cta-band p { color: var(--muted); margin: .7rem auto 1.4rem; max-width: 52ch; }
-
-  footer { border-top: 1px solid var(--line); padding: 2.2rem 0 3rem; margin-top: 2rem; }
-  .foot-grid { display: grid; grid-template-columns: 1.4fr 1fr; gap: 1.6rem; }
-  .foot-grid h4 { font-size: .8rem; text-transform: uppercase; letter-spacing: .1em; color: var(--muted); margin-bottom: .7rem; }
-  .foot-grid a { display: block; font-size: .92rem; padding: .25rem 0; opacity: .85; }
-  .foot-grid a:hover { opacity: 1; color: var(--accent); }
-  .foot-bottom { margin-top: 2rem; padding-top: 1.2rem; border-top: 1px solid var(--line); color: var(--muted); font-size: .82rem; display: flex; justify-content: space-between; gap: 1rem; flex-wrap: wrap; }
-  @media (max-width: 760px) { .foot-grid { grid-template-columns: 1fr; } }
-
-  .toast { position: fixed; left: 50%; bottom: 1.5rem; transform: translateX(-50%) translateY(140%); background: #fff; color: #10142a; font-weight: 700; font-size: .9rem; padding: .8rem 1.2rem; border-radius: 12px; box-shadow: 0 18px 40px rgba(0,0,0,.4); transition: transform .3s; z-index: 99; }
-  .toast.show { transform: translateX(-50%) translateY(0); }
-  </style>
-</head>
-<body id="top">
-  <header class="nav">
-    <div class="wrap nav-inner">
-      <a class="brand" href="#top">
-        <span class="brand-badge" id="marcaLetra">A</span>
-        <span id="marcaNome">Achatinho da Bio</span>
-      </a>
-      <nav class="nav-links">
-        <a href="#produtos">Produtos</a>
-        <a href="#como-funciona">Como funciona</a>
-      </nav>
-      <a class="nav-cta" href="#produtos">Ver ofertas</a>
-    </div>
-  </header>
-
-  <main>
-    <section class="hero">
-      <div class="wrap">
-        <span class="pill">Link da bio</span>
-        <h1 id="heroTitulo">Meus achadinhos do Mercado Livre, Amazon e Shopee</h1>
-        <p class="lead" id="heroSub">Curadoria de produtos com bom preço, atualizada toda semana.</p>
-      </div>
-    </section>
-
-    <section id="produtos">
-      <div class="wrap">
-        <h2 class="section-title">Produtos por plataforma</h2>
-        <p class="section-sub">Filtre por plataforma ou busque pelo nome. Cada card leva direto para a oferta na loja.</p>
-
-        <div class="toolbar" style="margin-top:1.4rem">
-          <div class="tabs" role="tablist" aria-label="Filtro por plataforma">
-            <button class="tab" role="tab" aria-selected="true" data-filter="todos">Todos</button>
-            <button class="tab" role="tab" aria-selected="false" data-filter="mercadolivre">Mercado Livre</button>
-            <button class="tab" role="tab" aria-selected="false" data-filter="amazon">Amazon</button>
-            <button class="tab" role="tab" aria-selected="false" data-filter="shopee">Shopee</button>
-          </div>
-          <div class="search">
-            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
-            <input id="busca" type="search" placeholder="Buscar produto..." aria-label="Buscar produto" />
-          </div>
-        </div>
-
-        <p id="contador" class="section-sub" style="margin-top:1rem;font-size:.9rem"></p>
-        <div class="grid" id="grade"></div>
-        <div class="empty" id="vazio" hidden>
-          <p style="font-size:1.1rem;font-weight:700" id="vazioTitulo">Nenhum produto encontrado</p>
-          <p id="vazioTexto">Tente outro termo de busca ou selecione a aba "Todos".</p>
-        </div>
-      </div>
-    </section>
-
-    <section id="como-funciona">
-      <div class="wrap">
-        <h2 class="section-title">Como usar este link</h2>
-        <p class="section-sub">Escolha, compare e compre, sem precisar procurar em três aplicativos diferentes.</p>
-        <div class="steps">
-          <div class="step"><div class="num">1</div><h3>Filtre a plataforma</h3><p>Toque em Mercado Livre, Amazon ou Shopee, ou busque pelo nome do produto.</p></div>
-          <div class="step"><div class="num">2</div><h3>Compare os preços</h3><p>Cada card mostra o preço, o desconto e a nota das avaliações.</p></div>
-          <div class="step"><div class="num">3</div><h3>Compre com segurança</h3><p>O botão leva direto para a loja oficial. A compra é feita lá, nunca aqui.</p></div>
-        </div>
-      </div>
-    </section>
-
-    <section id="cta">
-      <div class="wrap">
-        <div class="cta-band">
-          <h2>Salve este link e não perca nenhum achadinho</h2>
-          <p>Adicione a página aos favoritos e volte sempre que quiser ver as ofertas novas.</p>
-          <div class="hero-actions" style="justify-content:center">
-            <button class="btn btn-primary" id="favBtn" type="button">☆ Salvar nos favoritos</button>
-            <button class="btn" id="copyBtn" type="button">🔗 Copiar link da página</button>
-          </div>
-        </div>
-      </div>
-    </section>
-  </main>
-
-  <footer>
-    <div class="wrap">
-      <div class="foot-grid">
-        <div>
-          <a class="brand" href="#top" style="margin-bottom:.8rem; opacity:1">
-            <span class="brand-badge" id="marcaLetra2">A</span>
-            <span id="marcaNome2">Achatinho da Bio</span>
-          </a>
-          <p style="color:var(--muted);font-size:.9rem;max-width:42ch">
-            Curadoria pessoal de produtos do Mercado Livre, Amazon e Shopee. Todos os links levam para as lojas oficiais.
-          </p>
-        </div>
-        <div>
-          <h4>Contato</h4>
-          <div id="redes"></div>
-        </div>
-      </div>
-      <div class="foot-bottom">
-        <span>© <span id="ano"></span> <span id="marcaNome3">Achatinho da Bio</span>. Todos os direitos reservados.</span>
-        <span>Alguns links são de afiliado: se você comprar, posso receber uma comissão, sem custo extra para você. Preços podem mudar na loja.</span>
-      </div>
-    </div>
-  </footer>
-  <div class="toast" id="toast" role="status" aria-live="polite"></div>
-
-<script>
-(function () {
-  "use strict";
-
-  /* =====================================================
-     CONFIGURAÇÃO: cole aqui a URL do seu Apps Script
-     (termina com /exec). Veja o README.
-     ===================================================== */
-  var API_URL = "https://script.google.com/macros/s/AKfycbyvHqippQIiNYFeZZf7esXOdwi8M2nTGRXNPV824HC1Ufnnml0FYVHYr1jO4zCbTBU_/exec";
-
-  var CACHE_KEY = "achatinho-dados-v1";
-  var TIMEOUT_MS = 10000;
-
-  var BUSCA = {
-    mercadolivre: "https://lista.mercadolivre.com.br/",
-    amazon: "https://www.amazon.com.br/s?k=",
-    shopee: "https://shopee.com.br/search?keyword="
+/* ================= PREENCHIMENTO ================= */
+/* sobrescrever=false: só completa o que está vazio (não apaga
+   correção manual sua). true: força atualizar tudo. */
+function preencherLinha(sh, r, url, sobrescrever) {
+  const d = extrair(url);
+  const put = function (c, v) {
+    if (v === '' || v === null || v === undefined) return;
+    if (!sobrescrever && sh.getRange(r, c).getValue() !== '') return;
+    sh.getRange(r, c).setValue(v);
   };
-  var PLAT_NOME = { mercadolivre: "Mercado Livre", amazon: "Amazon", shopee: "Shopee" };
-  var PLAT_CLASSE = { mercadolivre: "ml", amazon: "amz", shopee: "shp" };
+  put(CFG.col.plataforma, d.plataforma);
+  put(CFG.col.nome, d.nome);
+  put(CFG.col.imagem, d.imagem);
+  put(CFG.col.preco, d.preco);
+  put(CFG.col.precoAntigo, d.precoAntigo);
+  put(CFG.col.desconto, d.desconto);
+  put(CFG.col.nota, d.nota);
+  put(CFG.col.avaliacoes, d.avaliacoes);
+  if (!sh.getRange(r, CFG.col.id).getValue()) sh.getRange(r, CFG.col.id).setValue(r - 1);
+  if (!sh.getRange(r, CFG.col.ativo).getValue()) sh.getRange(r, CFG.col.ativo).setValue('sim');
+  if (d.pendente) {
+    sh.getRange(r, CFG.col.nome)
+      .setNote('Automático parcial (' + d.plataforma + '): a loja bloqueou a leitura. Complete nome, preço e imagem manualmente.');
+  } else {
+    sh.getRange(r, CFG.col.nome).clearNote();
+  }
+  return d;
+}
 
-  var estado = { filtro: "todos", busca: "", produtos: [], carregando: true, erro: false };
+/* ================= EXTRAÇÃO ================= */
+function extrair(url) {
+  const out = { plataforma: detectar(url), nome: '', imagem: '', preco: '',
+                precoAntigo: '', desconto: '', nota: '', avaliacoes: '', pendente: false };
+  let busca;
+  try { busca = buscar(url); } catch (err) { out.pendente = true; return out; }
+  const html = busca.html || '';
+  const urlFinal = busca.urlFinal || url;
+  if (out.plataforma === 'Outra') out.plataforma = detectar(urlFinal);
 
-  var $ = function (id) { return document.getElementById(id); };
-  var grade = $("grade"), vazio = $("vazio"), contador = $("contador");
+  /* Mercado Livre: API oficial é o caminho confiável
+     (o link meli.la cai no perfil social antes do produto) */
+  if (out.plataforma === 'Mercado Livre') {
+    const ml = extrairMercadoLivre_(urlFinal, html);
+    if (ml) Object.assign(out, ml);
+  }
 
-  /* ---------- JSONP ---------- */
-  function jsonp(url, ok, falha) {
-    var nome = "cb_" + Date.now() + "_" + Math.floor(Math.random() * 1e6);
-    var script = document.createElement("script");
-    var terminou = false;
-    function limpar() {
-      terminou = true;
-      clearTimeout(timer);
-      try { delete window[nome]; } catch (e) { window[nome] = undefined; }
-      if (script.parentNode) script.parentNode.removeChild(script);
+  const ld = produtoLd(html);
+  if (ld) {
+    if (!out.nome) out.nome = limpar(ld.name || '');
+    if (!out.imagem) out.imagem = Array.isArray(ld.image) ? ld.image[0] : (ld.image || '');
+    const off = Array.isArray(ld.offers) ? ld.offers[0] : ld.offers;
+    if (off && !out.preco) out.preco = numero(off.price || off.lowPrice || '');
+    if (ld.aggregateRating) {
+      if (!out.nota) out.nota = numero(ld.aggregateRating.ratingValue || '');
+      if (!out.avaliacoes) out.avaliacoes = numero(ld.aggregateRating.reviewCount || ld.aggregateRating.ratingCount || '');
     }
-    var timer = setTimeout(function () { if (!terminou) { limpar(); falha(); } }, TIMEOUT_MS);
-    window[nome] = function (dados) { if (!terminou) { limpar(); ok(dados); } };
-    script.onerror = function () { if (!terminou) { limpar(); falha(); } };
-    script.src = url + (url.indexOf("?") === -1 ? "?" : "&") + "callback=" + nome;
-    document.head.appendChild(script);
   }
 
-  /* ---------- Utilidades ---------- */
-  function normaliza(s) {
-    return (s || "").toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "");
-  }
-  function plataforma(v) {
-    var n = normaliza(v).replace(/[^a-z]/g, "");
-    if (n.indexOf("mercado") === 0 || n === "ml") return "mercadolivre";
-    if (n.indexOf("amazon") === 0 || n === "amz") return "amazon";
-    if (n.indexOf("shopee") === 0 || n === "shp") return "shopee";
-    return "";
-  }
-  function linkSeguro(u) {
-    return /^https?:\/\//i.test(u || "") ? u : "";
-  }
-  function linkDoProduto(p) {
-    var direto = linkSeguro(p.link);
-    if (direto) return direto;
-    if (p.plat === "mercadolivre") return BUSCA.mercadolivre + p.nome.replace(/\s+/g, "-");
-    return BUSCA[p.plat] + encodeURIComponent(p.nome);
-  }
-  function estrelas(nota) {
-    var cheias = Math.round(nota), out = "";
-    for (var i = 1; i <= 5; i++) out += i <= cheias ? "★" : "☆";
-    return out;
-  }
-  function el(tag, cls, texto) {
-    var e = document.createElement(tag);
-    if (cls) e.className = cls;
-    if (texto !== undefined && texto !== null) e.textContent = texto;
-    return e;
+  /* og:title / og:image: costuma funcionar em SHEIN e Shopee
+     mesmo quando o resto da página é bloqueado */
+  if (!out.nome) out.nome = limpar(meta_(html, 'og:title') || meta_(html, 'twitter:title') || '');
+  if (!out.imagem) out.imagem = meta_(html, 'og:image') || meta_(html, 'twitter:image') || '';
+
+  if (out.plataforma === 'Amazon') {
+    if (!out.nome) {
+      const m = html.match(/id="productTitle"[^>]*>([\s\S]*?)<\/span>/i);
+      if (m) out.nome = limpar(m[1]);
+    }
+    if (!out.preco) {
+      const m = html.match(/class="a-offscreen">R\$\s*([\d.,]+)</i);
+      if (m) out.preco = numero(m[1]);
+    }
   }
 
-  /* ---------- Dados ---------- */
-  function prepara(lista) {
-    var out = [];
-    (lista || []).forEach(function (r) {
-      var plat = plataforma(r.plataforma);
-      if (!plat || !r.nome) return;
-      out.push({
-        nome: r.nome, cat: r.categoria || "", plat: plat, emoji: r.emoji || "🛍️",
-        imagem: linkSeguro(r.imagem), preco: r.preco || "", antigo: r.preco_antigo || "",
-        off: r.desconto || "", nota: Number(r.nota) || 0, av: r.avaliacoes || "", link: r.link || ""
-      });
+  /* Último recurso p/ preço: SÓ o primeiro valor da página.
+     (Antes pegava o menor/maior dos 5 primeiros = pegava
+     parcela e preço de produto relacionado. Removido.) */
+  if (!out.preco) {
+    const m = html.match(/R\$\s*(?:&nbsp;)?\s*([\d.]{1,9},\d{2})/);
+    if (m) out.preco = numero(m[1]);
+  }
+  if (out.preco && out.precoAntigo && out.precoAntigo > out.preco && !out.desconto) {
+    out.desconto = Math.round((1 - out.preco / out.precoAntigo) * 100) + '%';
+  }
+
+  /* Nunca gravar página de bloqueio como se fosse produto */
+  if (NOMES_LIXO.test(out.nome)) out.nome = '';
+  if (out.nota && (out.nota < 0 || out.nota > 5)) out.nota = '';
+  if (out.avaliacoes) out.avaliacoes = Math.round(out.avaliacoes);
+
+  if (!out.nome || !out.preco) out.pendente = true;
+  return out;
+}
+
+function extrairMercadoLivre_(url, html) {
+  const m = (url + ' ' + html).match(/MLB-?(\d{6,})/i);
+  if (!m) return null;
+  try {
+    const r = UrlFetchApp.fetch('https://api.mercadolibre.com/items/MLB' + m[1],
+      { muteHttpExceptions: true });
+    if (r.getResponseCode() !== 200) return null;
+    const j = JSON.parse(r.getContentText());
+    return {
+      nome: j.title || '',
+      imagem: (j.pictures && j.pictures[0] && j.pictures[0].secure_url) || j.thumbnail || '',
+      preco: numero(j.price || ''),
+      precoAntigo: numero(j.original_price || '')
+    };
+  } catch (err) { return null; }
+}
+
+function meta_(html, prop) {
+  const re = new RegExp('<meta[^>]+(?:property|name)=["\']' + prop +
+    '["\'][^>]+content=["\']([^"\']+)["\']', 'i');
+  const re2 = new RegExp('<meta[^>]+content=["\']([^"\']+)["\'][^>]+(?:property|name)=["\']' +
+    prop + '["\']', 'i');
+  const m = html.match(re) || html.match(re2);
+  return m ? m[1].replace(/&amp;/g, '&') : '';
+}
+
+function buscar(url) {
+  if (SCRAPER_KEY && /shopee|shein/i.test(url)) {
+    const r = UrlFetchApp.fetch(
+      'https://api.scraperapi.com/?api_key=' + SCRAPER_KEY + '&render=true&country_code=br&url=' + encodeURIComponent(url),
+      { muteHttpExceptions: true });
+    return { html: r.getContentText() || '', urlFinal: url };
+  }
+  let alvo = url;
+  for (let i = 0; i < 8; i++) {
+    const r = UrlFetchApp.fetch(alvo, {
+      followRedirects: false, muteHttpExceptions: true,
+      headers: { 'User-Agent': UA, 'Accept-Language': 'pt-BR,pt;q=0.9' }
     });
-    return out;
+    const code = r.getResponseCode();
+    const loc = r.getHeaders()['Location'] || r.getHeaders()['location'];
+    if (code >= 300 && code < 400 && loc) {
+      alvo = loc.indexOf('http') === 0 ? loc : new URL(loc, alvo).href;
+      continue;
+    }
+    return { html: r.getContentText() || '', urlFinal: alvo };
   }
+  const r = UrlFetchApp.fetch(alvo, { muteHttpExceptions: true, headers: { 'User-Agent': UA } });
+  return { html: r.getContentText() || '', urlFinal: alvo };
+}
 
-  function aplicaConfig(cfg) {
-    cfg = cfg || {};
-    if (cfg.marca) {
-      ["marcaNome", "marcaNome2", "marcaNome3"].forEach(function (id) { $(id).textContent = cfg.marca; });
-      ["marcaLetra", "marcaLetra2"].forEach(function (id) { $(id).textContent = cfg.marca.charAt(0).toUpperCase(); });
-      document.title = cfg.marca + " | Meus achados no Mercado Livre, Amazon e Shopee";
-    }
-    if (cfg.titulo) $("heroTitulo").textContent = cfg.titulo;
-    if (cfg.subtitulo) $("heroSub").textContent = cfg.subtitulo;
+function detectar(url) {
+  const u = String(url || '').toLowerCase();
+  if (/shein/.test(u)) return 'SHEIN';
+  if (/shopee|shope\.ee/.test(u)) return 'Shopee';
+  if (/mercadolivre|mercadolibre|meli\.la/.test(u)) return 'Mercado Livre';
+  if (/amazon|amzn\.to/.test(u)) return 'Amazon';
+  return 'Outra';
+}
 
-    var redes = $("redes");
-    redes.innerHTML = "";
-    [["instagram", "Instagram"], ["tiktok", "TikTok"], ["youtube", "YouTube"]].forEach(function (par) {
-      var u = linkSeguro(cfg[par[0]]);
-      if (!u) return;
-      var a = el("a", "", par[1]);
-      a.href = u; a.target = "_blank"; a.rel = "noopener";
-      redes.appendChild(a);
-    });
-    var zap = (cfg.whatsapp || "").replace(/\D/g, "");
-    if (zap) {
-      var w = el("a", "", "WhatsApp");
-      w.href = "https://wa.me/" + zap; w.target = "_blank"; w.rel = "noopener";
-      redes.appendChild(w);
-    }
-    if (cfg.email && /^[^\s@]+@[^\s@]+$/.test(cfg.email)) {
-      var m = el("a", "", "Enviar e-mail");
-      m.href = "mailto:" + cfg.email;
-      redes.appendChild(m);
-    }
+function produtoLd(html) {
+  const re = /<script[^>]+application\/ld\+json[^>]*>([\s\S]*?)<\/script>/gi;
+  let m, nodes = [];
+  while ((m = re.exec(html))) {
+    try {
+      const j = JSON.parse(m[1].trim());
+      nodes = nodes.concat(Array.isArray(j) ? j : [j]);
+    } catch (err) {}
   }
-
-  function recebeDados(dados, deCache) {
-    if (!dados || dados.ok === false) throw new Error("dados invalidos");
-    aplicaConfig(dados.config);
-    estado.produtos = prepara(dados.produtos);
-    estado.carregando = false;
-    estado.erro = false;
-    render();
-    if (!deCache) {
-      try { localStorage.setItem(CACHE_KEY, JSON.stringify(dados)); } catch (e) {}
+  for (const n of nodes) {
+    const list = n['@graph'] ? n['@graph'] : [n];
+    for (const x of list) {
+      const t = x && x['@type'];
+      if (t === 'Product' || (Array.isArray(t) && t.indexOf('Product') !== -1)) return x;
     }
   }
+  return null;
+}
 
-  function carregar() {
-    var cacheado = null;
-    try { cacheado = JSON.parse(localStorage.getItem(CACHE_KEY) || "null"); } catch (e) {}
-    if (cacheado) { try { recebeDados(cacheado, true); } catch (e) { cacheado = null; } }
+function limpar(s) {
+  return String(s || '')
+    .replace(/&amp;/g, '&').replace(/&quot;/g, '"').replace(/&#39;|&apos;/g, "'")
+    .replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim()
+    .replace(/\s*[|\-–]\s*(SHEIN|Shopee|Amazon\.com\.br|Mercado Livre).*$/i, '');
+}
 
-    if (!API_URL || API_URL.indexOf("COLE_AQUI") === 0) {
-      if (!cacheado) { estado.carregando = false; estado.erro = "config"; render(); }
-      return;
-    }
-    jsonp(API_URL, function (dados) {
-      try { recebeDados(dados, false); }
-      catch (e) { if (!cacheado) { estado.carregando = false; estado.erro = "dados"; render(); } }
-    }, function () {
-      if (!cacheado) { estado.carregando = false; estado.erro = "rede"; render(); }
-    });
-  }
+function numero(v) {
+  if (typeof v === 'number') return v;
+  const s = String(v || '').replace(/[^\d,.-]/g, '');
+  if (!s) return '';
+  const n = parseFloat(s.indexOf(',') > s.lastIndexOf('.')
+    ? s.replace(/\./g, '').replace(',', '.') : s);
+  return isNaN(n) ? '' : n;
+}
 
-  /* ---------- Render ---------- */
-  function filtrar() {
-    var termo = normaliza(estado.busca);
-    return estado.produtos.filter(function (p) {
-      if (estado.filtro !== "todos" && p.plat !== estado.filtro) return false;
-      if (!termo) return true;
-      return normaliza(p.nome).indexOf(termo) !== -1 ||
-             normaliza(p.cat).indexOf(termo) !== -1 ||
-             normaliza(PLAT_NOME[p.plat]).indexOf(termo) !== -1;
-    });
-  }
-
-  function cardProduto(p) {
-    var cls = PLAT_CLASSE[p.plat];
-    var a = el("a", "product");
-    a.href = linkDoProduto(p);
-    a.target = "_blank";
-    a.rel = "noopener nofollow sponsored";
-    a.setAttribute("aria-label", p.nome + " - abrir em " + PLAT_NOME[p.plat]);
-
-    var thumb = el("div", "thumb t-" + cls);
-    thumb.appendChild(el("span", "plat-tag " + cls, PLAT_NOME[p.plat]));
-    if (p.off) thumb.appendChild(el("span", "off-tag", p.off));
-    var emoji = el("span", "", p.emoji);
-    emoji.setAttribute("aria-hidden", "true");
-    thumb.appendChild(emoji);
-    if (p.imagem) {
-      var img = document.createElement("img");
-      img.src = p.imagem; img.alt = p.nome; img.loading = "lazy";
-      img.referrerPolicy = "no-referrer";
-      img.onerror = function () {
-        var original = img.src;
-        var match = original.match(/(?:images\/I\/)([^/?]+?)(?:\._|\?)/);
-        if (match && original.indexOf("amazon") !== -1 && original.indexOf("#fallback") === -1) {
-          img.src = "https://images-na.ssl-images-amazon.com/images/I/" + match[1] + ".jpg#fallback";
-          return;
-        }
-        img.remove();
-      };
-      thumb.appendChild(img);
-    }
-    a.appendChild(thumb);
-
-    var body = el("div", "product-body");
-    if (p.cat) body.appendChild(el("span", "cat", p.cat));
-    body.appendChild(el("h3", "", p.nome));
-    if (p.nota) {
-      var rev = el("div", "review");
-      rev.appendChild(el("span", "stars", estrelas(p.nota)));
-      rev.appendChild(document.createTextNode(p.nota.toFixed(1).replace(".", ",") + (p.av ? " · " + p.av + " avaliações" : "")));
-      body.appendChild(rev);
-    }
-    var pr = el("div", "price-row");
-    if (p.preco) pr.appendChild(el("span", "price", p.preco));
-    if (p.antigo) pr.appendChild(el("span", "price-old", p.antigo));
-    body.appendChild(pr);
-    body.appendChild(el("span", "buy " + cls, "Ver oferta na " + PLAT_NOME[p.plat]));
-    a.appendChild(body);
-    return a;
-  }
-
-  function render() {
-    grade.innerHTML = "";
-    vazio.hidden = true;
-
-    if (estado.carregando) {
-      contador.textContent = "Carregando ofertas...";
-      for (var s = 0; s < 6; s++) grade.appendChild(el("div", "skeleton"));
-      return;
-    }
-    if (estado.erro) {
-      var msgs = {
-        config: ["Falta conectar a planilha", "Cole a URL do Apps Script na constante API_URL do index.html."],
-        rede: ["Não consegui carregar as ofertas", "Confira sua conexão e atualize a página em instantes."],
-        dados: ["A planilha retornou algo inesperado", "Verifique as abas Produtos e Config e a implantação do Apps Script."]
-      };
-      var m = msgs[estado.erro] || msgs.rede;
-      $("vazioTitulo").textContent = m[0];
-      $("vazioTexto").textContent = m[1];
-      vazio.hidden = false;
-      contador.textContent = "";
-      return;
-    }
-
-    var lista = filtrar();
-    var frag = document.createDocumentFragment();
-    lista.forEach(function (p) { frag.appendChild(cardProduto(p)); });
-    grade.appendChild(frag);
-
-    if (lista.length === 0) {
-      $("vazioTitulo").textContent = "Nenhum produto encontrado";
-      $("vazioTexto").textContent = "Tente outro termo de busca ou selecione a aba \"Todos\".";
-      vazio.hidden = false;
-      contador.textContent = "Nenhum resultado para os filtros atuais.";
-    } else {
-      contador.textContent = "Mostrando " + lista.length + " de " + estado.produtos.length + " produtos indicados.";
-    }
-  }
-
-  /* ---------- Abas e busca ---------- */
-  var tabs = Array.prototype.slice.call(document.querySelectorAll(".tab"));
-  tabs.forEach(function (tab) {
-    tab.addEventListener("click", function () {
-      estado.filtro = tab.getAttribute("data-filter");
-      tabs.forEach(function (t) { t.setAttribute("aria-selected", t === tab ? "true" : "false"); });
-      render();
-    });
-  });
-  var timerBusca;
-  $("busca").addEventListener("input", function (e) {
-    clearTimeout(timerBusca);
-    var v = e.target.value;
-    timerBusca = setTimeout(function () { estado.busca = v; render(); }, 140);
-  });
-
-  /* ---------- Toast e botões ---------- */
-  var toast = $("toast"), toastTimer;
-  function mostrarToast(msg) {
-    toast.textContent = msg;
-    toast.classList.add("show");
-    clearTimeout(toastTimer);
-    toastTimer = setTimeout(function () { toast.classList.remove("show"); }, 2200);
-  }
-  $("copyBtn").addEventListener("click", function () {
-    if (navigator.clipboard && navigator.clipboard.writeText) {
-      navigator.clipboard.writeText(window.location.href).then(
-        function () { mostrarToast("Link copiado! Cole onde quiser."); },
-        function () { mostrarToast("Não foi possível copiar. Copie da barra de endereço."); }
-      );
-    } else {
-      mostrarToast("Copie o link da barra de endereço do navegador.");
-    }
-  });
-
-  var favBtn = $("favBtn"), FAV_KEY = "achatinho-fav", salvo = false;
-  function pintarFav() {
-    favBtn.textContent = salvo ? "★ Salvo nos favoritos" : "☆ Salvar nos favoritos";
-    favBtn.classList.toggle("btn-primary", !salvo);
-  }
-  try { salvo = localStorage.getItem(FAV_KEY) === "1"; } catch (e) {}
-  pintarFav();
-  favBtn.addEventListener("click", function () {
-    salvo = !salvo;
-    try { localStorage.setItem(FAV_KEY, salvo ? "1" : "0"); } catch (e) {}
-    pintarFav();
-    mostrarToast(salvo ? "Página salva nos favoritos!" : "Removido dos favoritos.");
-  });
-
-  $("ano").textContent = new Date().getFullYear();
-
-  render();
-  carregar();
-})();
-</script>
-</body>
-</html>
+/* Teste rápido: rode e veja o log (Ver > Registros) */
+function testarCorrecao() {
+  const exemplos = [
+    'https://br.shein.com/exemplo-p-123.html',
+    'https://meli.la/exemplo'
+  ];
+  exemplos.forEach(function (u) { Logger.log(u + ' -> ' + detectar(u)); });
+  Logger.log('Produtos que o site receberia: ' + lerProdutos_().length);
+}
