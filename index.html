@@ -202,6 +202,35 @@ footer a{color:inherit;font-weight:600}
   :root[data-loja="shein"]{--bg:#0c0c0c;--surface:#1a1a1a;--ink:#f5f5f5;--muted:#aaa;--line:#333;--chip:#222;--chip-ink:#eee;--skel:#2a2a2a;--grad:#f5f5f5;--cta-ink:#111}
   .card[data-loja="shein"]{--grad:#f5f5f5;--cta-ink:#111}
 }
+
+/* ---------- Navegação por nicho e perfil ---------- */
+.trilha ol{list-style:none;display:flex;flex-wrap:wrap;gap:4px 6px;margin:0;padding:0;font-size:.9rem;font-weight:600;color:var(--muted)}
+.trilha li+li::before{content:"›";margin-right:6px}
+.trilha button{background:none;border:0;padding:6px 2px;color:var(--chip-ink);font-weight:700;cursor:pointer;min-height:32px;text-decoration:underline}
+.trilha [aria-current]{color:var(--ink);padding:6px 2px}
+.navrow{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px;margin-bottom:10px}
+.acoes{display:flex;gap:8px}
+.mini{border:1.5px solid var(--line);background:var(--surface);color:var(--chip-ink);border-radius:999px;
+  padding:6px 14px;font-weight:700;font-size:.85rem;cursor:pointer;min-height:36px}
+.home h2{font-family:"Bricolage Grotesque",sans-serif;font-size:1.5rem;margin:22px 0 4px}
+.home .lead{margin:0 0 14px;color:var(--muted);line-height:1.45}
+.nichos{display:grid;grid-template-columns:1fr;gap:12px}
+@media(min-width:560px){.nichos{grid-template-columns:repeat(2,1fr)}}
+@media(min-width:960px){.nichos{grid-template-columns:repeat(3,1fr)}}
+.nicho{display:flex;gap:14px;align-items:center;text-align:left;cursor:pointer;color:var(--ink);
+  background:var(--surface);border:1.5px solid var(--line);border-radius:20px;padding:16px;
+  box-shadow:var(--shadow);min-height:92px;transition:transform .15s ease}
+@media(hover:hover){.nicho:hover{transform:translateY(-3px)}}
+.nicho .ico{flex:0 0 auto;width:56px;height:56px;border-radius:16px;display:flex;align-items:center;
+  justify-content:center;font-size:1.9rem;background:linear-gradient(140deg,#ffe3c2,#ffc2dd 55%,#d9c2ff)}
+.nicho b{display:block;font-family:"Bricolage Grotesque",sans-serif;font-size:1.12rem;line-height:1.2}
+.nicho span.d{display:block;margin-top:3px;font-size:.88rem;color:var(--muted);line-height:1.35}
+.vertudo{display:block;margin:16px auto 0}
+button:focus-visible,select:focus-visible,input:focus-visible,a:focus-visible{outline:3px solid #7b2ff7;outline-offset:2px}
+.desc{margin:0;font-size:.82rem;color:var(--muted);line-height:1.35;
+  display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.mais{display:block;margin:10px auto 0}
+.vis{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)}
 </style>
 </head>
 <body>
@@ -225,12 +254,20 @@ footer a{color:inherit;font-weight:600}
   <div class="vitrine" id="vitrine" hidden aria-hidden="true"><div class="track" id="vitrine-track"></div></div>
 </header>
 
-<div class="controls">
+<div class="controls" id="controles" hidden>
   <div class="wrap">
+    <div class="navrow">
+      <nav class="trilha" aria-label="Trilha de navegação"><ol id="trilha"></ol></nav>
+      <div class="acoes">
+        <button type="button" class="mini" id="voltar">← Voltar</button>
+        <button type="button" class="mini" id="limpar">Limpar filtros</button>
+      </div>
+    </div>
     <div class="searchrow">
       <label class="searchbox">
-        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.8-3.8"/></svg>
-        <input id="busca" type="search" placeholder="Buscar achadinho…" aria-label="Buscar achadinho pelo nome" autocomplete="off">
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.8-3.8"/></svg>
+        <span class="vis">Buscar achadinho</span>
+        <input id="busca" type="search" placeholder="Buscar nesta seleção…" autocomplete="off">
       </label>
       <select class="sort" id="ordenar" aria-label="Ordenar produtos">
         <option value="recentes">Mais recentes</option>
@@ -246,8 +283,15 @@ footer a{color:inherit;font-weight:600}
 
 <main class="wrap">
   <div class="banner" id="banner" hidden></div>
+  <section class="home" id="home" hidden>
+    <h2>O que você procura hoje?</h2>
+    <p class="lead">Escolha um nicho e veja só os achadinhos dele, sem bagunça.</p>
+    <div class="nichos" id="nichos"></div>
+    <button type="button" class="mini vertudo" id="vertudo">Ver todos os achadinhos</button>
+  </section>
   <p class="count" id="count" aria-live="polite"></p>
   <div class="grid" id="grid" aria-busy="true"></div>
+  <button type="button" class="retry mais" id="mais" hidden>Carregar mais</button>
   <div class="state" id="state" hidden></div>
 </main>
 
@@ -383,15 +427,10 @@ footer a{color:inherit;font-weight:600}
 <script>
 (function(){
 "use strict";
+/* ===== Configuração ===== */
 var FONTE = "https://script.google.com/macros/s/AKfycbyvHqippQIiNYFeZZf7esXOdwi8M2nTGRXNPV824HC1Ufnnml0FYVHYr1jO4zCbTBU_/exec";
+var POR_PAGINA = 24;
 
-var PERFIS = [
-  {id:"todos", rotulo:"Todos"},
-  {id:"laisvieirafit", rotulo:"🥗 Lais Fit"},
-  {id:"vidaativa", rotulo:"🏃 Vida Ativa"},
-  {id:"techsemsegredo", rotulo:"📱 Tech Sem Segredo"},
-  {id:"promodia", rotulo:"🔥 PromoDia"}
-];
 var LOJAS = [
   {id:"todas", rotulo:"Todas as lojas"},
   {id:"shopee", rotulo:"Shopee"},
@@ -401,39 +440,40 @@ var LOJAS = [
 ];
 var LOJA_NOME = {shopee:"Shopee", mercadolivre:"Mercado Livre", shein:"SHEIN", amazon:"Amazon"};
 var LOJA_CLASSE = {shopee:"store-shopee", mercadolivre:"store-ml", shein:"store-shein", amazon:"store-amazon"};
+/* Ícones dos nichos: procura a palavra no nome. Nicho novo cai em 🛍️ */
+var ICONES = [["receita","🥗"],["alimenta","🥗"],["esporte","🏃"],["movimento","🏃"],
+  ["tecnologia","📱"],["eletron","📱"],["promodia","🔥"],["oferta","🔥"],["casa","🏠"],
+  ["beleza","💄"],["moda","👗"],["bebe","🍼"]];
 
-var produtos = [];
-var filtroPerfil = "todos", filtroLoja = "todas", busca = "", ordem = "recentes";
+/* ===== Estado ===== */
+var produtos = [], nichos = [];
+var est = {nicho:"", perfil:"", todos:false, loja:"todas", busca:"", ordem:"recentes", pagina:1};
 var carregou = false;
 
-var grid = document.getElementById("grid");
-var stateEl = document.getElementById("state");
-var countEl = document.getElementById("count");
+var $ = function(id){ return document.getElementById(id); };
+var grid=$("grid"), stateEl=$("state"), countEl=$("count"), homeEl=$("home"), ctrlEl=$("controles");
 
+/* ===== Utilidades ===== */
 function norm(s){
-  return String(s == null ? "" : s).toLowerCase()
-    .normalize("NFD").replace(/[\u0300-\u036f]/g, "").trim();
+  return String(s == null ? "" : s).toLowerCase().normalize("NFD").replace(/[̀-ͯ]/g,"").trim();
 }
-/* Lê um campo do JSON tolerando variações de caixa/acento na chave */
-function campo(obj, nomes){
-  var chaves = {};
-  Object.keys(obj).forEach(function(k){ chaves[norm(k).replace(/[^a-z0-9]/g,"")] = obj[k]; });
-  for (var i = 0; i < nomes.length; i++){
-    var v = chaves[nomes[i]];
-    if (v !== undefined && v !== null && String(v).trim() !== "") return v;
-  }
-  return "";
+function esc(s){
+  return String(s).replace(/[&<>"']/g, function(c){
+    return {"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c];
+  });
 }
 function parsePreco(v){
   if (typeof v === "number") return isFinite(v) ? v : null;
-  var s = String(v == null ? "" : v).split(/\s+-\s+/)[0].replace(/[^\d.,]/g, "");
+  var s = String(v == null ? "" : v).split(/\s+-\s+/)[0].replace(/[^\d.,]/g,"");
   if (!s) return null;
-  if (s.indexOf(",") > -1) s = s.replace(/\./g, "").replace(",", ".");
+  if (s.indexOf(",") > -1) s = s.replace(/\./g,"").replace(",",".");
   var n = parseFloat(s);
   return isFinite(n) ? n : null;
 }
-function fmtPreco(n){
-  return n.toLocaleString("pt-BR", {style:"currency", currency:"BRL"});
+function fmtPreco(n){ return n.toLocaleString("pt-BR",{style:"currency",currency:"BRL"}); }
+function imagemSegura(u){
+  u = String(u || "").trim();
+  return (/^https:\/\//i.test(u) || /^img\/[\w.\-]+$/.test(u)) ? u : "";
 }
 /* Só link oficial de afiliado entra na página */
 function linkAfiliado(link){
@@ -447,7 +487,7 @@ function linkAfiliado(link){
   return false;
 }
 function lojaDe(plataforma, link){
-  var p = norm(plataforma).replace(/[^a-z]/g, "");
+  var p = norm(plataforma).replace(/[^a-z]/g,"");
   if (p.indexOf("shopee") > -1) return "shopee";
   if (p.indexOf("mercadolivre") > -1 || p === "ml") return "mercadolivre";
   if (p.indexOf("shein") > -1) return "shein";
@@ -460,255 +500,358 @@ function lojaDe(plataforma, link){
   if (host.indexOf("amazon") > -1) return "amazon";
   return "";
 }
-function perfilDe(v){
-  var p = norm(v).replace(/[^a-z]/g, "");
-  if (p.indexOf("lais") > -1) return "laisvieirafit";
-  if (p.indexOf("vidaativa") > -1 || p.indexOf("frank") > -1) return "vidaativa";
-  if (p.indexOf("tech") > -1) return "techsemsegredo";
-  if (p.indexOf("promodia") > -1) return "promodia";
-  return ""; /* REVISAR e afins: aparece só em "Todos" */
+/* Planilha às vezes traz &#39; e afins no texto: troca por o caractere (continua sendo texto, nunca HTML) */
+function limpaTexto(s){
+  return String(s == null ? "" : s).replace(/&#39;|&apos;/g,"'").replace(/&quot;/g,'"').replace(/&amp;/g,"&");
 }
+function slug(s){ return norm(s).replace(/[^a-z0-9]+/g,"-").replace(/^-+|-+$/g,"").slice(0,60); }
 
+/* ===== Dados: valida cada produto vindo da planilha ===== */
 function normalizar(raw){
-  var link = String(campo(raw, ["link","url","linkafiliado"]) || "").trim();
+  if (!raw || typeof raw !== "object") return null;
+  var link = String(raw.link || "").trim();
   if (!linkAfiliado(link)) return null;
-  var ativo = norm(campo(raw, ["ativo","status"]));
+  var ativo = norm(raw.ativo);
   if (ativo && ativo !== "sim" && ativo !== "true" && ativo !== "1") return null;
-  var nome = String(campo(raw, ["nome","produto","titulo"]) || "").trim();
+  var nome = limpaTexto(raw.nome).trim();
   if (!nome) return null;
-  var preco = parsePreco(campo(raw, ["preco","valor"]));
-  if (preco !== null && preco < 1) preco = null; /* valor quebrado na planilha */
-  var antigo = parsePreco(campo(raw, ["precoantigo","precode","precooriginal"]));
+  var preco = parsePreco(raw.preco);
+  if (preco !== null && preco < 1) preco = null;
+  var antigo = parsePreco(raw.preco_antigo);
   if (antigo !== null && (preco === null || antigo <= preco || antigo > preco * 10)) antigo = null;
   var desconto = null;
-  var dRaw = parseFloat(String(campo(raw, ["desconto","off"]) || "").replace(/[^\d.,]/g,"").replace(",","."));
+  var dRaw = parseFloat(String(raw.desconto || "").replace(/[^\d.,]/g,"").replace(",","."));
   if (isFinite(dRaw) && dRaw >= 1 && dRaw <= 90) desconto = Math.round(dRaw);
   if (desconto === null && antigo && preco) desconto = Math.round((1 - preco / antigo) * 100);
   if (desconto !== null && (desconto < 1 || desconto > 90)) desconto = null;
-  var nota = String(campo(raw, ["nota","avaliacao","rating"]) || "").trim();
-  var notaNum = parseFloat(nota.replace(",", "."));
+  var nota = String(raw.nota || "").trim();
+  var notaNum = parseFloat(nota.replace(",","."));
   if (!isFinite(notaNum) || notaNum <= 0 || notaNum > 5) nota = "";
-  else nota = notaNum.toLocaleString("pt-BR", {minimumFractionDigits:1, maximumFractionDigits:1});
-  var avaliacoes = String(campo(raw, ["avaliacoes","reviews","qtdavaliacoes"]) || "").trim();
-  var idNum = parseInt(campo(raw, ["id"]), 10);
+  else nota = notaNum.toLocaleString("pt-BR",{minimumFractionDigits:1,maximumFractionDigits:1});
+  var idNum = parseInt(raw.id, 10), ordem = parseInt(raw.ordem, 10);
   return {
     id: isFinite(idNum) ? idNum : 0,
+    ordem: isFinite(ordem) ? ordem : null,
     nome: nome,
-    loja: lojaDe(campo(raw, ["plataforma","loja"]), link),
-    perfil: perfilDe(campo(raw, ["perfil"])),
-    imagem: String(campo(raw, ["imagem","foto","image"]) || "").trim(),
-    emoji: String(campo(raw, ["emoji"]) || "🛍️").trim() || "🛍️",
-    preco: preco, antigo: antigo, desconto: desconto,
-    nota: nota, avaliacoes: avaliacoes, link: link,
-    promodia: norm(campo(raw, ["perfil"])).indexOf("promodia") > -1,
-    faixa: /\d\s*-\s*(r\$)?\s*\d/i.test(String(campo(raw, ["preco","valor"])))
+    descricao: limpaTexto(raw.descricao || raw.subcategoria || "").trim(),
+    categoria: String(raw.categoria || "").trim(),
+    loja: lojaDe(raw.plataforma, link),
+    nicho: String(raw.nicho || "").trim(),
+    nichoId: slug(raw.nichoId || ""),
+    perfil: String(raw.perfil || "").trim(),
+    perfilId: slug(raw.perfilId || ""),
+    imagem: imagemSegura(raw.imagem),
+    emoji: String(raw.emoji || "🛍️").trim() || "🛍️",
+    preco: preco, antigo: antigo, desconto: desconto, nota: nota,
+    avaliacoes: String(raw.avaliacoes || "").trim(),
+    faixa: /\d\s*-\s*(r\$)?\s*\d/i.test(String(raw.preco || "")),
+    link: link,
+    busca: norm(nome + " " + (raw.descricao || "") + " " + (raw.categoria || ""))
   };
 }
-
-function montarLista(daPlanilha){
+function montarLista(arr){
   var vistos = {};
-  return daPlanilha.filter(function(p){
+  return arr.filter(function(p){
     if (!p || vistos[p.link]) return false;
-    vistos[p.link] = true;
+    vistos[p.link] = true; return true;
+  });
+}
+/* Árvore nicho > perfil montada a partir dos produtos classificados */
+function montarNichos(lista){
+  var m = {}, ordem = [];
+  lista.forEach(function(p){
+    if (!p.nichoId) return;
+    var n = m[p.nichoId];
+    if (!n){ n = m[p.nichoId] = {id:p.nichoId, nome:p.nicho, total:0, perfis:{}}; ordem.push(n); }
+    n.total++;
+    var f = n.perfis[p.perfilId] || (n.perfis[p.perfilId] = {id:p.perfilId, nome:p.perfil, total:0});
+    f.total++;
+  });
+  ordem.forEach(function(n){
+    n.perfis = Object.keys(n.perfis).map(function(k){ return n.perfis[k]; })
+      .sort(function(a,b){ return b.total - a.total; });
+  });
+  return ordem.sort(function(a,b){ return b.total - a.total; });
+}
+function nichoAtual(){ return nichos.filter(function(n){ return n.id === est.nicho; })[0] || null; }
+
+/* ===== Filtro (nicho e perfil nunca se misturam) ===== */
+function filtrados(){
+  var termo = norm(est.busca);
+  var lista = produtos.filter(function(p){
+    if (!est.todos){
+      if (!est.nicho || p.nichoId !== est.nicho) return false;
+      if (est.perfil && p.perfilId !== est.perfil) return false;
+    }
+    if (est.loja !== "todas" && p.loja !== est.loja) return false;
+    if (termo && p.busca.indexOf(termo) === -1) return false;
     return true;
   });
+  lista.sort(function(a,b){
+    if (est.ordem === "menor") return (a.preco == null ? 1e12 : a.preco) - (b.preco == null ? 1e12 : b.preco);
+    if (est.ordem === "maior") return (b.preco == null ? -1 : b.preco) - (a.preco == null ? -1 : a.preco);
+    if (est.ordem === "desconto") return (b.desconto || 0) - (a.desconto || 0) || b.id - a.id;
+    if (a.ordem !== null || b.ordem !== null){
+      if (a.ordem === null) return 1;
+      if (b.ordem === null) return -1;
+      if (a.ordem !== b.ordem) return a.ordem - b.ordem;
+    }
+    return b.id - a.id;
+  });
+  return lista;
 }
-
-/* ---------- Render ---------- */
-function esc(s){
-  return String(s).replace(/[&<>"']/g, function(c){
-    return {"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c];
+/* Base sem filtro de loja, para só mostrar lojas que existem na seleção */
+function baseSemLoja(){
+  return produtos.filter(function(p){
+    if (est.todos) return true;
+    return p.nichoId === est.nicho && (!est.perfil || p.perfilId === est.perfil);
   });
 }
+
+/* ===== Render ===== */
 function cardHTML(p){
   var thumb = p.imagem
-    ? '<img src="' + esc(p.imagem) + '" alt="' + esc(p.nome) + '" loading="lazy" data-emoji="' + esc(p.emoji) + '">'
+    ? '<img src="' + esc(p.imagem) + '" alt="' + esc(p.nome) + '" loading="lazy" decoding="async" data-emoji="' + esc(p.emoji) + '">'
     : '<div class="emoji" aria-hidden="true">' + esc(p.emoji) + "</div>";
   var badges = "";
   if (p.loja) badges += '<span class="badge store ' + LOJA_CLASSE[p.loja] + '">' + LOJA_NOME[p.loja] + "</span>";
   if (p.desconto) badges += '<span class="badge off">-' + p.desconto + "%</span>";
   var rating = p.nota
     ? '<div class="rating"><span class="star">★</span> ' + esc(p.nota) +
-      (p.avaliacoes ? " · " + esc(p.avaliacoes) + (/avalia/i.test(p.avaliacoes) ? "" : " avaliações") : "") + "</div>"
-    : "";
+      (p.avaliacoes ? " · " + esc(p.avaliacoes) + (/avalia/i.test(p.avaliacoes) ? "" : " avaliações") : "") + "</div>" : "";
   var preco = p.preco !== null
     ? (p.antigo ? '<div class="old">' + fmtPreco(p.antigo) + "</div>" : "") +
       '<div class="price">' + (p.faixa ? "<small>a partir de </small>" : "") + fmtPreco(p.preco) + "</div>"
     : '<div class="price"><small>Confira o preço na loja</small></div>';
   return '<a class="card" data-loja="' + p.loja + '" href="' + esc(p.link) + '" target="_blank" rel="sponsored nofollow noopener" data-link="' + esc(p.link) + '">' +
     '<div class="thumb">' + thumb + badges + "</div>" +
-    '<div class="body">' +
-      (p.promodia ? '<span class="promo-tag">🔥 PromoDia Shopee</span>' : "") +
-      '<p class="name">' + esc(p.nome) + "</p>" + rating + preco +
-      '<span class="cta">Ver oferta →</span>' +
-    "</div></a>";
+    '<div class="body"><p class="name">' + esc(p.nome) + "</p>" +
+    (p.descricao ? '<p class="desc">' + esc(p.descricao) + "</p>" : "") + rating + preco +
+    '<span class="cta">Ver oferta →</span></div></a>';
 }
-function filtrados(){
-  var termo = norm(busca);
-  var lista = produtos.filter(function(p){
-    if (filtroPerfil !== "todos" && p.perfil !== filtroPerfil) return false;
-    if (filtroLoja !== "todas" && p.loja !== filtroLoja) return false;
-    if (termo && norm(p.nome).indexOf(termo) === -1) return false;
-    return true;
+function iconeNicho(n){
+  var k = norm(n);
+  for (var i = 0; i < ICONES.length; i++) if (ICONES[i][1] && k.indexOf(ICONES[i][0]) > -1) return ICONES[i][1];
+  return "🛍️";
+}
+function renderHome(){
+  $("nichos").innerHTML = nichos.map(function(n){
+    return '<button type="button" class="nicho" data-id="' + esc(n.id) + '">' +
+      '<span class="ico" aria-hidden="true">' + iconeNicho(n.nome) + "</span><span><b>" + esc(n.nome) + "</b>" +
+      '<span class="d">' + n.total + (n.total === 1 ? " achadinho" : " achadinhos") + " · " +
+      n.perfis.length + (n.perfis.length === 1 ? " categoria" : " categorias") + "</span></span></button>";
+  }).join("");
+}
+function renderTrilha(){
+  var itens = [{t:"Início", f:"inicio"}];
+  var n = nichoAtual();
+  if (est.todos) itens.push({t:"Todos os achadinhos"});
+  else if (n){
+    itens.push({t:n.nome, f: est.perfil ? "nicho" : ""});
+    if (est.perfil){
+      var f = n.perfis.filter(function(x){ return x.id === est.perfil; })[0];
+      if (f) itens.push({t:f.nome});
+    }
+  }
+  $("trilha").innerHTML = itens.map(function(it, i){
+    var ultimo = i === itens.length - 1;
+    return "<li>" + (ultimo || !it.f
+      ? '<span' + (ultimo ? ' aria-current="page"' : "") + ">" + esc(it.t) + "</span>"
+      : '<button type="button" data-ir="' + it.f + '">' + esc(it.t) + "</button>") + "</li>";
+  }).join("");
+}
+function chip(id, rotulo, ativo, extra){
+  return '<button type="button" class="chip" data-id="' + esc(id) + '"' + (extra || "") +
+    ' aria-pressed="' + ativo + '">' + esc(rotulo) + "</button>";
+}
+function renderChips(){
+  var n = nichoAtual(), h = "";
+  if (n && !est.todos){
+    h = '<span class="lbl">Categoria</span>' + chip("", "Todas de " + n.nome, !est.perfil);
+    n.perfis.forEach(function(f){ h += chip(f.id, f.nome + " (" + f.total + ")", est.perfil === f.id); });
+  }
+  $("chips-perfil").innerHTML = h;
+  var lojas = {};
+  baseSemLoja().forEach(function(p){ lojas[p.loja] = true; });
+  var l = '<span class="lbl">Loja</span>';
+  LOJAS.forEach(function(o){
+    if (o.id === "todas" || lojas[o.id]) l += chip(o.id, o.rotulo, est.loja === o.id);
   });
-  lista.sort(function(a, b){
-    if (ordem === "menor") return (a.preco == null ? 1e12 : a.preco) - (b.preco == null ? 1e12 : b.preco);
-    if (ordem === "maior") return (b.preco == null ? -1 : b.preco) - (a.preco == null ? -1 : a.preco);
-    if (ordem === "desconto") return (b.desconto || 0) - (a.desconto || 0) || b.id - a.id;
-    return b.id - a.id;
-  });
-  return lista;
+  $("chips-loja").innerHTML = l;
 }
 function render(){
   if (!carregou) return;
+  var naHome = !est.todos && !nichoAtual();
+  homeEl.hidden = !naHome;
+  ctrlEl.hidden = naHome;
+  document.documentElement.setAttribute("data-tela", naHome ? "home" : "vitrine");
+  aplicarTema();
+  if (naHome){
+    grid.innerHTML = ""; stateEl.hidden = true; countEl.textContent = ""; $("mais").hidden = true;
+    return;
+  }
+  renderTrilha(); renderChips();
+  $("busca").value = est.busca; $("ordenar").value = est.ordem;
   var lista = filtrados();
-  grid.setAttribute("aria-busy", "false");
+  grid.setAttribute("aria-busy","false");
   if (!lista.length){
-    grid.innerHTML = "";
-    stateEl.hidden = false;
+    grid.innerHTML = ""; $("mais").hidden = true; stateEl.hidden = false;
     stateEl.innerHTML = '<div class="big">🔍</div><h2>Nenhum achadinho por aqui</h2>' +
       "<p>Tenta outro termo de busca ou limpa os filtros pra ver tudo de novo.</p>";
-    countEl.textContent = "";
+    countEl.textContent = "0 achadinhos";
     return;
   }
   stateEl.hidden = true;
-  countEl.textContent = lista.length + (lista.length === 1 ? " achadinho" : " achadinhos") +
-    (filtroPerfil === "todos" && filtroLoja === "todas" && !busca ? " pra você aproveitar 👇" : " nesse filtro 👇");
-  grid.innerHTML = lista.map(cardHTML).join("");
-  if (window.museShopping && window.museShopping.bindProduct){
-    var porLink = {};
-    lista.forEach(function(p){ porLink[p.link] = p; });
-    Array.prototype.forEach.call(grid.querySelectorAll(".card"), function(el){
-      var p = porLink[el.getAttribute("data-link")];
-      if (!p) return;
-      var rec = {
-        type: "browser",
-        citation_id: "achadinho-" + p.id,
-        url: p.link,
-        name: p.nome,
-        image_url: /^https:\/\//i.test(p.imagem) ? p.imagem : null,
-        retailer_name: p.loja ? LOJA_NOME[p.loja] : undefined,
-        currency: "BRL"
-      };
-      if (p.preco !== null){
-        if (p.antigo){ rec.price = fmtPreco(p.antigo); rec.sale_price = fmtPreco(p.preco); }
-        else rec.price = fmtPreco(p.preco);
-      }
-      try { window.museShopping.bindProduct(el, rec); } catch(e){}
-    });
-  }
+  var visiveis = lista.slice(0, est.pagina * POR_PAGINA);
+  countEl.textContent = lista.length + (lista.length === 1 ? " achadinho encontrado" : " achadinhos encontrados");
+  grid.innerHTML = visiveis.map(cardHTML).join("");
+  $("mais").hidden = visiveis.length >= lista.length;
+  bindMuse(visiveis);
 }
-function renderChips(){
-  function montar(elId, opcoes, atual, chave, rotulo){
-    var el = document.getElementById(elId);
-    var html = '<span class="lbl">' + rotulo + "</span>";
-    opcoes.forEach(function(o){
-      var tem = o.id === "todos" || o.id === "todas" ||
-        produtos.some(function(p){ return p[chave] === o.id; });
-      if (!tem) return;
-      html += '<button type="button" class="chip" data-id="' + o.id +
-        '" aria-pressed="' + (atual === o.id) + '">' + o.rotulo + "</button>";
-    });
-    el.innerHTML = html;
-  }
-  montar("chips-perfil", PERFIS, filtroPerfil, "perfil", "Perfil");
-  montar("chips-loja", LOJAS, filtroLoja, "loja", "Loja");
+function bindMuse(lista){
+  if (!(window.museShopping && window.museShopping.bindProduct)) return;
+  var porLink = {};
+  lista.forEach(function(p){ porLink[p.link] = p; });
+  Array.prototype.forEach.call(grid.querySelectorAll(".card"), function(el){
+    var p = porLink[el.getAttribute("data-link")];
+    if (!p) return;
+    var rec = {type:"browser", citation_id:"achadinho-" + p.id, url:p.link, name:p.nome,
+      image_url: /^https:\/\//i.test(p.imagem) ? p.imagem : null,
+      retailer_name: p.loja ? LOJA_NOME[p.loja] : undefined, currency:"BRL"};
+    if (p.preco !== null){
+      if (p.antigo){ rec.price = fmtPreco(p.antigo); rec.sale_price = fmtPreco(p.preco); }
+      else rec.price = fmtPreco(p.preco);
+    }
+    try { window.museShopping.bindProduct(el, rec); } catch(e){}
+  });
 }
 function renderVitrine(){
-  var comFoto = produtos.filter(function(p){ return p.imagem; }).slice(0, 18);
-  var itens = comFoto.map(function(p){
+  var itens = produtos.filter(function(p){ return p.imagem; }).slice(0, 18).map(function(p){
     return '<img src="' + esc(p.imagem) + '" alt="" loading="lazy">';
   }).join("");
-  if (!itens){
-    itens = produtos.slice(0, 12).map(function(p){
-      return '<span class="vemoji">' + esc(p.emoji) + "</span>";
-    }).join("");
-  }
+  if (!itens) itens = produtos.slice(0, 12).map(function(p){ return '<span class="vemoji">' + esc(p.emoji) + "</span>"; }).join("");
   if (!itens) return;
-  document.getElementById("vitrine-track").innerHTML = itens + itens;
-  document.getElementById("vitrine").hidden = false;
-}
-function mostrarErro(){
-  grid.innerHTML = "";
-  grid.setAttribute("aria-busy", "false");
-  countEl.textContent = "";
-  document.getElementById("stat-total").textContent = "…";
-  stateEl.hidden = false;
-  stateEl.innerHTML = '<div class="big">😅</div><h2>Os achadinhos não carregaram</h2>' +
-    "<p>Confere sua internet e tenta de novo.</p>" +
-    '<button type="button" class="retry" id="retry">Tentar de novo</button>';
-  document.getElementById("retry").addEventListener("click", carregar);
-}
-function mostrarSkeleton(){
-  var s = "";
-  for (var i = 0; i < 8; i++) s += '<div class="skel"><div class="a"></div><div class="b"></div><div class="b b2"></div></div>';
-  grid.innerHTML = s;
-  stateEl.hidden = true;
-  countEl.textContent = "Carregando os achadinhos…";
+  $("vitrine-track").innerHTML = itens + itens;
+  $("vitrine").hidden = false;
 }
 
-/* JSONP: carrega a planilha por <script>, sem esbarrar em CORS */
+/* ===== Tema por loja ===== */
+function aplicarTema(){
+  var ativo = est.loja !== "todas" && (est.todos || nichoAtual());
+  if (ativo) document.documentElement.setAttribute("data-loja", est.loja);
+  else document.documentElement.removeAttribute("data-loja");
+}
+
+/* ===== URL (?nicho=&perfil=&loja=&todos=1) ===== */
+function lerURL(){
+  var q = new URLSearchParams(location.search);
+  est.todos = q.get("todos") === "1";
+  var n = slug(q.get("nicho") || "");
+  est.nicho = nichos.some(function(x){ return x.id === n; }) ? n : "";
+  var nn = nichoAtual(), f = slug(q.get("perfil") || "");
+  est.perfil = nn && nn.perfis.some(function(x){ return x.id === f; }) ? f : "";
+  var lj = q.get("loja");
+  est.loja = LOJA_NOME.hasOwnProperty(lj) ? lj : "todas";
+  if (est.nicho) est.todos = false;
+  est.busca = ""; est.pagina = 1;
+}
+function gravarURL(troca){
+  var q = new URLSearchParams();
+  if (est.todos) q.set("todos","1");
+  else if (est.nicho){ q.set("nicho", est.nicho); if (est.perfil) q.set("perfil", est.perfil); }
+  if (est.loja !== "todas") q.set("loja", est.loja);
+  var url = location.pathname + (q.toString() ? "?" + q.toString() : "");
+  try { history[troca ? "replaceState" : "pushState"](null, "", url); } catch(e){}
+}
+function ir(mudanca, troca){
+  Object.keys(mudanca).forEach(function(k){ est[k] = mudanca[k]; });
+  est.pagina = 1;
+  gravarURL(troca);
+  render();
+  if (!troca) window.scrollTo({top:0});
+}
+
+/* ===== Carregamento por JSONP (sem CORS) ===== */
 function jsonp(url, ok, falha){
   var nome = "achadinhos_" + Date.now();
   var s = document.createElement("script");
   var timer = setTimeout(erro, 20000);
-  function limpar(){
-    clearTimeout(timer); s.remove();
-    window[nome] = function(){ delete window[nome]; };
-  }
+  function limpar(){ clearTimeout(timer); s.remove(); window[nome] = function(){ delete window[nome]; }; }
   function erro(){ limpar(); falha(); }
-  window[nome] = function(dados){ limpar(); ok(dados); };
+  window[nome] = function(d){ limpar(); ok(d); };
   s.onerror = erro;
-  s.src = url + "?callback=" + nome + "&t=" + Date.now();
+  s.src = url + "?action=tudo&callback=" + nome + "&t=" + Date.now();
   document.head.appendChild(s);
 }
-
+function mostrarErro(msg){
+  grid.innerHTML = ""; grid.setAttribute("aria-busy","false");
+  countEl.textContent = ""; homeEl.hidden = true; ctrlEl.hidden = true; $("mais").hidden = true;
+  $("stat-total").textContent = "…";
+  stateEl.hidden = false;
+  stateEl.innerHTML = '<div class="big">😅</div><h2>Os achadinhos não carregaram</h2><p>' +
+    esc(msg || "Confere sua internet e tenta de novo.") + '</p><button type="button" class="retry" id="retry">Tentar de novo</button>';
+  $("retry").addEventListener("click", carregar);
+}
+function mostrarSkeleton(){
+  var s = "";
+  for (var i = 0; i < 8; i++) s += '<div class="skel"><div class="a"></div><div class="b"></div><div class="b b2"></div></div>';
+  grid.innerHTML = s; grid.setAttribute("aria-busy","true");
+  stateEl.hidden = true; homeEl.hidden = true; ctrlEl.hidden = true; $("mais").hidden = true;
+  countEl.textContent = "Carregando os achadinhos…";
+}
 function carregar(){
   mostrarSkeleton();
-  jsonp(FONTE, function(dados){
-    if (!dados || !Array.isArray(dados.produtos)) return mostrarErro();
-    produtos = montarLista(dados.produtos.map(normalizar));
+  jsonp(FONTE, function(d){
+    if (!d || d.sucesso === false || !Array.isArray(d.produtos)) return mostrarErro(d && d.mensagem);
+    produtos = montarLista(d.produtos.map(normalizar));
+    nichos = montarNichos(produtos);
     carregou = true;
-    document.getElementById("stat-total").textContent = produtos.length;
-    renderChips();
-    renderVitrine();
-    render();
-  }, mostrarErro);
+    $("stat-total").textContent = produtos.length;
+    lerURL();
+    renderHome(); renderVitrine(); render();
+  }, function(){ mostrarErro(); });
 }
 
-document.getElementById("busca").addEventListener("input", function(e){
-  busca = e.target.value; render();
+/* ===== Eventos ===== */
+$("nichos").addEventListener("click", function(e){
+  var b = e.target.closest(".nicho"); if (!b) return;
+  ir({nicho:b.getAttribute("data-id"), perfil:"", todos:false, busca:""});
 });
-document.getElementById("ordenar").addEventListener("change", function(e){
-  ordem = e.target.value; render();
-});
-document.getElementById("chips-perfil").addEventListener("click", function(e){
+$("vertudo").addEventListener("click", function(){ ir({todos:true, nicho:"", perfil:"", busca:""}); });
+$("chips-perfil").addEventListener("click", function(e){
   var b = e.target.closest(".chip"); if (!b) return;
-  filtroPerfil = b.getAttribute("data-id"); renderChips(); render();
+  ir({perfil:b.getAttribute("data-id")});
 });
-document.getElementById("chips-loja").addEventListener("click", function(e){
+$("chips-loja").addEventListener("click", function(e){
   var b = e.target.closest(".chip"); if (!b) return;
-  filtroLoja = b.getAttribute("data-id"); aplicarTema(); renderChips(); render();
+  ir({loja:b.getAttribute("data-id")});
 });
+$("trilha").addEventListener("click", function(e){
+  var b = e.target.closest("[data-ir]"); if (!b) return;
+  if (b.getAttribute("data-ir") === "inicio") ir({nicho:"", perfil:"", todos:false, busca:"", loja:"todas"});
+  else ir({perfil:""});
+});
+$("voltar").addEventListener("click", function(){
+  if (est.perfil) ir({perfil:""});
+  else ir({nicho:"", todos:false, busca:"", loja:"todas"});
+});
+$("limpar").addEventListener("click", function(){
+  ir({nicho:"", perfil:"", todos:false, busca:"", loja:"todas", ordem:"recentes"});
+});
+$("busca").addEventListener("input", function(e){ est.busca = e.target.value; est.pagina = 1; render(); });
+$("ordenar").addEventListener("change", function(e){ est.ordem = e.target.value; est.pagina = 1; render(); });
+$("mais").addEventListener("click", function(){ est.pagina++; render(); });
+window.addEventListener("popstate", function(){ if (carregou){ lerURL(); render(); } });
 
 document.addEventListener("error", function(e){
   var img = e.target;
   if (!img || img.tagName !== "IMG") return;
   if (img.closest && img.closest(".vitrine")){ img.remove(); return; }
   var div = document.createElement("div");
-  div.className = "emoji";
-  div.setAttribute("aria-hidden", "true");
+  div.className = "emoji"; div.setAttribute("aria-hidden","true");
   div.textContent = img.getAttribute("data-emoji") || "🛍️";
   img.replaceWith(div);
 }, true);
-
-/* Cor da página conforme a loja. Também abre direto com ?loja=shopee */
-function aplicarTema(){
-  if (filtroLoja === "todas") document.documentElement.removeAttribute("data-loja");
-  else document.documentElement.setAttribute("data-loja", filtroLoja);
-}
-var lojaURL = new URLSearchParams(location.search).get("loja");
-if (LOJA_NOME.hasOwnProperty(lojaURL)) { filtroLoja = lojaURL; aplicarTema(); }
 
 carregar();
 })();
